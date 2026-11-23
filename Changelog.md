@@ -18,6 +18,7 @@
     - Continuous branch recalculation on the flow player
     - Manual triggering of the flow player callbacks
     - Flow player setup validation
+    - Getting the current object of the flow player
     - Class icons for the flow player and the flow debugger
     - `HasMenuText` to check for empty menu text
 - Changes:
