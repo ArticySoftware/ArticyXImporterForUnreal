@@ -496,6 +496,9 @@ public:
 
 	bool ImportFromJson(const UArticyArchiveReader& Archive, const TSharedPtr<FJsonObject> RootObject);
 
+	/** Amount of work ImportFromJson reports to FArticyImportProgress. */
+	static constexpr float ImportFromJsonWork = 14.f;
+
 	const static TWeakObjectPtr<UArticyImportData> GetImportData();
 	const FAdiSettings& GetSettings() const { return Settings; }
 	FAdiSettings& GetSettings() { return Settings; }

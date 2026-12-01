@@ -4,6 +4,7 @@
 
 #include "ArticyImportData.h"
 #include "ArticyEditorFunctionLibrary.h"
+#include "ArticyImportProgress.h"
 #include "EditorFramework/AssetImportData.h"
 #include "CodeGeneration/CodeGenerator.h"
 #include "ArticyPluginSettings.h"
@@ -683,6 +684,8 @@ void UArticyImportData::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags)
  */
 void UArticyImportData::PostImport()
 {
+	FArticyImportProgress::Get().Finish();
+
 	FArticyEditorModule& ArticyEditorModule = FModuleManager::Get().GetModuleChecked<FArticyEditorModule>(
 		"ArticyEditor");
 	ArticyEditorModule.OnImportFinished.Broadcast();
@@ -712,6 +715,10 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 		OldScriptHashByPackageId.Add(ExistingPackage.GetId(), ExistingPackage.GetScriptFragmentHash());
 	}
 
+	// Steps add up to ImportFromJsonWork.
+	FArticyImportProgress& Progress = FArticyImportProgress::Get();
+	Progress.Step(LOCTEXT("ReadingSettings", "Reading project settings"));
+
 	// import the main sections
 	Settings.ImportFromJson(RootObject->GetObjectField(JSON_SECTION_SETTINGS));
 
@@ -720,9 +727,11 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 
 	Languages.ImportFromJson(RootObject);
 
+	Progress.Step(FText::Format(LOCTEXT("ReadingPackages", "Reading {0} {0}|plural(one=package,other=packages)"), PackagesJson->Num()), 4.f);
 	if (Settings.set_IncludedNodes.Contains(TEXT("Packages")))
 		PackageDefs.ImportFromJson(Archive, &RootObject->GetArrayField(JSON_SECTION_PACKAGES), Settings, bAllowRemoval);
 
+	Progress.Step(LOCTEXT("ReadingHierarchy", "Reading project hierarchy"));
 	if (Settings.set_IncludedNodes.Contains(TEXT("Hierarchy")))
 	{
 		TSharedPtr<FJsonObject> HierarchyObject;
@@ -737,6 +746,7 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 		}
 	}
 
+	Progress.Step(LOCTEXT("ReadingScriptMethods", "Reading script methods"));
 	TSharedPtr<FJsonObject> UserMethodsObject;
 	if (
 		Archive.FetchJson(
@@ -753,6 +763,7 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 
 	ParentChildrenCache.Empty();
 
+	Progress.Step(LOCTEXT("ReadingGlobalVariables", "Reading global variables"));
 	TSharedPtr<FJsonObject> GvObject;
 	if (Archive.FetchJson(
 		RootObject,
@@ -765,6 +776,7 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 		bNeedsCodeGeneration = true;
 	}
 
+	Progress.Step(LOCTEXT("ReadingObjectDefinitions", "Reading object definitions"), 2.f);
 	const TSharedPtr<FJsonObject> ObjectDefs = RootObject->GetObjectField(JSON_SECTION_OBJECTDEFS);
 	TSharedPtr<FJsonObject> ObjTypes;
 	if (Archive.FetchJson(
@@ -815,6 +827,7 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 		Settings.SetScriptFragmentsNeedRebuild();
 	}
 
+	Progress.Step(LOCTEXT("GatheringScripts", "Gathering script fragments"));
 	if (Settings.DidScriptFragmentsChange() && this->GetSettings().set_UseScriptSupport)
 	{
 		this->GatherScripts();
@@ -866,6 +879,8 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 	TSet<FString> GeneratedCsvPaths;
 	for (const auto& Language : Languages.Languages)
 	{
+		Progress.Step(FText::Format(LOCTEXT("WritingStringTable", "Writing string table {0}"),
+			FText::FromString(Language.Key.IsEmpty() ? Language.Value.CultureName : Language.Key)), 2.f / Languages.Languages.Num());
 		StringTableGenerator(TEXT("ARTICY"), Language.Key,
 			[&](StringTableGenerator* CsvOutput)
 			{
@@ -939,6 +954,7 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 	CleanupStaleStringTableFiles(GeneratedCsvPaths);
 
 	// Import Unreal audio assets
+	Progress.Step(LOCTEXT("ImportingAudio", "Importing audio assets"));
 	FString AssetBaseDirectory = FPaths::ProjectContentDir() + TEXT("ArticyContent/Resources/Assets/");
 	ImportAudioAssets(AssetBaseDirectory);
 
@@ -1022,6 +1038,25 @@ void UArticyImportData::CleanupStaleStringTableFiles(const TSet<FString>& KeepCs
 
 bool UArticyImportData::FinalizeImport(bool bAllowRemovalFinal)
 {
+	FArticyImportProgress& Progress = FArticyImportProgress::Get();
+	{
+		int32 NumIncluded = 0;
+		int32 NumObjects = 0;
+		const TArray<FArticyPackageDef> AllPackages = PackageDefs.GetPackages();
+		for (const FArticyPackageDef& Pack : AllPackages)
+		{
+			if (Pack.GetIsIncluded())
+			{
+				++NumIncluded;
+				NumObjects += Pack.GetModels().Num();
+			}
+		}
+
+		Progress.SetSummary(EArticyImportStage::ReadExport, FText::Format(
+			LOCTEXT("ReadExportSummary", "{0} {0}|plural(one=file,other=files), {1} of {2} {2}|plural(one=package,other=packages), {3} {3}|plural(one=object,other=objects)"),
+			Progress.GetExpectedFileCount(), NumIncluded, AllPackages.Num(), NumObjects));
+	}
+
 	// A not-included package without an on-disk asset would break codegen mid-flight.
 	{
 		TArray<FString> MissingPackageNames;
@@ -1031,6 +1066,9 @@ bool UArticyImportData::FinalizeImport(bool bAllowRemovalFinal)
 			UE_LOG(LogArticyEditor, Error,
 				TEXT("Aborting Articy import: package(s) [%s] are not included in the export and have no previously imported asset. ")
 				TEXT("Re-export from articy:draft with these package(s) included at least once."), *Joined);
+
+			Progress.Fail(FText::Format(LOCTEXT("ArticyImportAbortedShort",
+				"The export omits package(s) that were never imported: {0}."), FText::FromString(Joined)));
 
 			const FText Title = LOCTEXT("ArticyImportAbortedTitle", "Articy Import Aborted");
 			const FText Message = FText::Format(
@@ -1070,6 +1108,9 @@ bool UArticyImportData::FinalizeImport(bool bAllowRemovalFinal)
 				TEXT("Aborting Articy import: object definitions changed but the export omits package(s) [%s]. ")
 				TEXT("Their on-disk assets were serialized against the previous types and would no longer match. ")
 				TEXT("Re-export from articy:draft with all packages included."), *Joined);
+
+			Progress.Fail(FText::Format(LOCTEXT("ArticyImportAbortedDefsChangedShort",
+				"Object or global variable definitions changed, but the export omits package(s): {0}."), FText::FromString(Joined)));
 
 			const FText Title = LOCTEXT("ArticyImportAbortedDefsChangedTitle", "Articy Import Aborted");
 			const FText Message = FText::Format(
@@ -1131,6 +1172,8 @@ bool UArticyImportData::FinalizeImport(bool bAllowRemovalFinal)
 	}
 
 	// no codegen needed or nothing generated
+	Progress.SkipStage(EArticyImportStage::GenerateCode, LOCTEXT("NoCodeChanges", "No changes to the generated code"));
+	Progress.SkipStage(EArticyImportStage::Compile, LOCTEXT("NoCompileNeeded", "Nothing to compile"));
 	BuildCachedVersion();
 	CodeGenerator::GenerateAssets(this, bAllowRemovalFinal);
 	PostImport();
@@ -1301,6 +1344,7 @@ void UArticyImportData::ImportAudioAssets(const FString& BaseContentDir)
 		{
 			// Reimport existing
 			UE_LOG(LogArticyEditor, Log, TEXT("Reimporting audio: %s"), *FileName);
+			FArticyImportProgress::Get().SetActivity(FText::Format(LOCTEXT("ReimportingAudioFile", "Importing audio asset {0}"), FText::FromString(FileName)));
 
 			// Snapshot required metadata
 			const FString PreviousHash = GetMetaValue(ExistingSound->GetOutermost(), ExistingSound, TEXT("SourceHash"));
@@ -1331,6 +1375,7 @@ void UArticyImportData::ImportAudioAssets(const FString& BaseContentDir)
 		{
 			// Import new
 			UE_LOG(LogArticyEditor, Log, TEXT("Importing new audio: %s"), *FileName);
+			FArticyImportProgress::Get().SetActivity(FText::Format(LOCTEXT("ImportingAudioFile", "Importing audio asset {0}"), FText::FromString(FileName)));
 
 			USoundFactory* Factory = NewObject<USoundFactory>();
 			if (!Factory)

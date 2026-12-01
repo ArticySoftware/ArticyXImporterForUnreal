@@ -5,6 +5,7 @@
 #include "ArticyEditorFunctionLibrary.h"
 #include "ArticyPluginSettings.h"
 #include "ArticyEditorModule.h"
+#include "ArticyImportProgress.h"
 #include "ArticyJSONFactory.h"
 #include "CodeGeneration/CodeGenerator.h"
 #include "EditorFramework/AssetImportData.h"
@@ -87,6 +88,8 @@ FString FArticyEditorFunctionLibrary::GetCurrentPluginVersion()
  */
 int32 FArticyEditorFunctionLibrary::ForceCompleteReimport(UArticyImportData* ImportData)
 {
+	FArticyImportScope ImportScope(EArticyImportKind::FullReimport);
+
 	// A full reimport clears hashes and package definitions and rebuilds the
 	// project from scratch, so it can only succeed when a full articy export is
 	// available. Selective (partial) exports omit package data by design and
@@ -125,6 +128,8 @@ int32 FArticyEditorFunctionLibrary::ForceCompleteReimport(UArticyImportData* Imp
 					"be used with 'Import Changes'. Export the full project from "
 					"articy:draft X and try again.");
 				UE_LOG(LogArticyEditor, Error, TEXT("%s"), *Message.ToString());
+				FArticyImportProgress::Get().Fail(LOCTEXT("FullReimportRequiresFullExportShort",
+					"No full articy export found. Selective exports can only be used with Import Changes."));
 				if (!GIsRunningUnattendedScript)
 				{
 					FMessageDialog::Open(EAppMsgType::Ok, Message);
@@ -160,6 +165,8 @@ int32 FArticyEditorFunctionLibrary::ForceCompleteReimport(UArticyImportData* Imp
  */
 int32 FArticyEditorFunctionLibrary::ReimportChanges(UArticyImportData* ImportData)
 {
+	FArticyImportScope ImportScope(EArticyImportKind::ImportChanges);
+
 	const EImportDataEnsureResult Result = EnsureImportDataAsset(&ImportData);
 	// if we generated the import data asset we will cause a full reimport, so stop here
 	if (Result == EImportDataEnsureResult::Generation)
@@ -222,6 +229,8 @@ int32 FArticyEditorFunctionLibrary::ReimportChanges(UArticyImportData* ImportDat
  */
 int32 FArticyEditorFunctionLibrary::RegenerateAssets(UArticyImportData* ImportData)
 {
+	FArticyImportScope ImportScope(EArticyImportKind::RegenerateAssets);
+
 	const EImportDataEnsureResult Result = EnsureImportDataAsset(&ImportData);
 	if (Result == EImportDataEnsureResult::Failure)
 	{
@@ -231,6 +240,7 @@ int32 FArticyEditorFunctionLibrary::RegenerateAssets(UArticyImportData* ImportDa
 
 	// Always generate assets, even if we just created the import data
 	CodeGenerator::GenerateAssets(ImportData);
+	FArticyImportProgress::Get().Finish();
 
 	return 0;
 }
@@ -316,6 +326,7 @@ bool FArticyEditorFunctionLibrary::ImportAllArticyFilesIntoExistingImportData(
 	// Multi-file merge mode
 	ImportData->bMultiFileMerge = true;
 	ImportData->bDeferGeneration = true;
+	FArticyImportProgress::Get().SetExpectedFileCount(ArticyImportFiles.Num());
 
 	// Drop stale entries so auto-reimport matches only the current export set.
 	if (ImportData->ImportData)
@@ -327,6 +338,7 @@ bool FArticyEditorFunctionLibrary::ImportAllArticyFilesIntoExistingImportData(
 	if (!Factory->ImportFromFile(BaseFullPath, ImportData))
 	{
 		UE_LOG(LogArticyEditor, Error, TEXT("Failed to import base file '%s'."), *BaseFullPath);
+		FArticyImportProgress::Get().Fail(FText::Format(LOCTEXT("BaseFileUnreadable", "The export file {0} could not be read."), FText::FromString(BaseArticyFile)));
 		return false;
 	}
 
@@ -398,8 +410,11 @@ UArticyImportData* FArticyEditorFunctionLibrary::GenerateImportDataAsset()
 		UE_LOG(LogArticyEditor, Error,
 			TEXT("Failed creation of import data asset. No .articyue file found in directory %s. Please check the plugin settings for the correct articy directory and try again."),
 			*ArticyDirectory);
+		FArticyImportProgress::Get().Fail(FText::Format(LOCTEXT("NoExportInDirectory",
+			"No .articyue export file found in {0}. Check the articy directory in the plugin settings."), FText::FromString(ArticyDirectory)));
 		return nullptr;
 	}
+	FArticyImportProgress::Get().SetExpectedFileCount(ArticyImportFiles.Num());
 
 	// Choose a base file for initial asset creation
 	FString BaseArticyFile;
@@ -476,6 +491,7 @@ UArticyImportData* FArticyEditorFunctionLibrary::GenerateImportDataAsset()
 	if (!Factory->ImportFromFile(BaseFullPath, ImportData))
 	{
 		UE_LOG(LogArticyEditor, Error, TEXT("Failed to import base file '%s'."), *BaseFullPath);
+		FArticyImportProgress::Get().Fail(FText::Format(LOCTEXT("BaseFileUnreadable", "The export file {0} could not be read."), FText::FromString(BaseArticyFile)));
 		return nullptr;
 	}
 

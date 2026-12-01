@@ -19,6 +19,7 @@
     - Manual triggering of the flow player callbacks
     - Flow player setup validation
     - Class icons for the flow player and the flow debugger
+    - Import progress with stages in the import window
 - Changes:
     - Invalid text extension tokens resolve to an empty string instead of their source name
     - Flow player details panel hides fields that only apply while playing
