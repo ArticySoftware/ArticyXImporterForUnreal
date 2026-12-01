@@ -25,6 +25,7 @@
     - Import help box with import button in the database view
     - Plugin update label for GitHub and Fab installs
     - Extra localization settings
+    - Import progress with stages in the import window
 - Changes:
     - Invalid text extension tokens resolve to an empty string instead of their source name
     - Flow player details panel hides fields that only apply while playing
