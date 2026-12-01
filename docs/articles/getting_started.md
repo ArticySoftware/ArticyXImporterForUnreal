@@ -43,6 +43,14 @@ For greater control over your imports, use the Articy X Importer Menu. It can be
 - **Import Changes**: This option will only regenerate code and compile it if necessary, but will always regenerate assets. This is generally faster than a full reimport and is the same as clicking on 'Import' on the prompt Unreal shows you when you've exported.
 - **Regenerate Assets**: This option will only regenerate the articy assets based on the current import data asset and compiled code.
 
+#### Import Progress
+
+While an import runs, the Articy X Importer Menu lists its stages: reading the export, generating and compiling the code, generating and saving the assets. Each stage shows what it is doing, its result and how long it took. If an import fails, the reason is shown here as well.
+
+![](ImportProgress.png)
+
+A notification shows the current stage while the menu is closed; **Show details** on it opens the menu. The stages are also written to the Output Log, which is where a headless import reports them.
+
 > [!NOTE] 
 > After **upgrading the importer to a new version**, restart the Unreal editor before the first **Play** following an import. Importing recompiles and hot-reloads the project's generated code in-session, and after a version change that hot reload can crash on Play. Restarting loads the regenerated code cleanly. The importer will show a reminder when it detects an upgrade.
 

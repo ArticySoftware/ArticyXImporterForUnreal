@@ -8,6 +8,7 @@
 #include "ArticyEditorFunctionLibrary.h"
 #include "ArticyEditorStyle.h"
 #include "ArticyFlowClasses.h"
+#include "ArticyImportNotification.h"
 #include "ArticyPluginUpdateChecker.h"
 #include "CodeGeneration/CodeGenerator.h"
 #include "Customizations/ArticyIdPropertyWidgetCustomizations/DefaultArticyIdPropertyWidgetCustomizations.h"
@@ -36,6 +37,7 @@
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "Slate/GV/SArticyGlobalVariablesDebugger.h"
 #include "Slate/DatabaseView/SArticyDatabaseView.h"
+#include "Slate/SArticyImportProgress.h"
 
 #if ENGINE_MAJOR_VERSION >= 5
 // In UE5, you use the ToolMenus API to extend the UI
@@ -74,6 +76,9 @@ void FArticyEditorModule::StartupModule()
 	RegisterToolTabs();
 
 	FArticyEditorStyle::Initialize();
+
+	ImportNotification = MakeShareable(new FArticyImportNotification);
+	ImportNotification->Initialize();
 }
 
 /**
@@ -81,6 +86,12 @@ void FArticyEditorModule::StartupModule()
  */
 void FArticyEditorModule::ShutdownModule()
 {
+	if (ImportNotification.IsValid())
+	{
+		ImportNotification->Shutdown();
+		ImportNotification.Reset();
+	}
+
 	if (UObjectInitialized())
 	{
 		GetCustomizationManager()->Shutdown();
@@ -545,10 +556,12 @@ TSharedRef<SDockTab> FArticyEditorModule::OnSpawnArticyMenuTab(const FSpawnTabAr
 		[
 			SNew(SOverlay)
 				+ SOverlay::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(0.f, 0.f, 0.f, 62.f)
 				[
 					SNew(SVerticalBox)
 						+ SVerticalBox::Slot()
-						.VAlign(VAlign_Bottom)
+						.AutoHeight()
 						.HAlign(HAlign_Center)
 						.Padding(10.f)
 						[
@@ -556,7 +569,7 @@ TSharedRef<SDockTab> FArticyEditorModule::OnSpawnArticyMenuTab(const FSpawnTabAr
 								.Image(FArticyEditorStyle::Get().GetBrush("ArticyImporter.Window.ImporterLogo"))
 						]
 						+ SVerticalBox::Slot()
-						.VAlign(VAlign_Top)
+						.AutoHeight()
 						.HAlign(HAlign_Center)
 						[
 							SNew(SHorizontalBox)
@@ -601,6 +614,17 @@ TSharedRef<SDockTab> FArticyEditorModule::OnSpawnArticyMenuTab(const FSpawnTabAr
 												.ToolTipText(LOCTEXT("RegenerateAssetsTooltip", "Regenerates all articy assets based on the currently generated code and the import data asset."))
 												.OnClicked_Lambda([]() -> FReply { FArticyEditorFunctionLibrary::RegenerateAssets(); return FReply::Handled(); })
 										]
+								]
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						.Padding(0.f, 16.f, 0.f, 0.f)
+						[
+							SNew(SBox)
+								.WidthOverride(ButtonWidth * 3.f)
+								[
+									SNew(SArticyImportProgress)
 								]
 						]
 				]
