@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "ArticyArchiveReader.h"
 #include "ArticyImportData.h"
+#include "ArticyImportProgress.h"
 #include "Editor.h"
 #include "ArticyEditorModule.h"
 #include "ArticyImporterHelpers.h"
@@ -102,6 +103,8 @@ UObject* UArticyJSONFactory::FactoryCreateFile(UClass* InClass, UObject* InParen
 
     if (!bImportQueued)
     {
+        FArticyImportScope ImportScope(EArticyImportKind::Import);
+
         // Parsing alone leaves no generated code or assets behind, so finalize like Reimport does.
         if (!ImportFromFile(Filename, ArticyImportData) || !ArticyImportData->FinalizeImport(true))
         {
@@ -228,6 +231,9 @@ EReimportResult::Type UArticyJSONFactory::Reimport(UObject* Obj)
         return EReimportResult::Failed;
     }
 
+    FArticyImportScope ImportScope(EArticyImportKind::ImportChanges);
+    FArticyImportProgress& Progress = FArticyImportProgress::Get();
+
     // Derive the directory from the original import file / plugin settings
     // 1) Try original import path
     FString FirstImportFilename = Asset->ImportData->GetFirstFilename();
@@ -262,8 +268,11 @@ EReimportResult::Type UArticyJSONFactory::Reimport(UObject* Obj)
     {
         UE_LOG(LogArticyEditor, Error,
             TEXT("Reimport failed: no .articyue files found in '%s'."), *BaseDir);
+        Progress.Fail(FText::Format(LOCTEXT("NoExportFound", "No .articyue export file found in {0}."), FText::FromString(BaseDir)));
         return EReimportResult::Failed;
     }
+
+    Progress.SetExpectedFileCount(ArticyFiles.Num());
 
     // Choose a base file (you can reuse IsFullArticyExport(...) here if you implemented it)
     FString BaseArticyFile;
@@ -307,6 +316,7 @@ EReimportResult::Type UArticyJSONFactory::Reimport(UObject* Obj)
     {
         UE_LOG(LogArticyEditor, Error,
             TEXT("Reimport failed: could not import base articy file '%s'."), *BaseFullPath);
+        Progress.Fail(FText::Format(LOCTEXT("ExportUnreadable", "The export file {0} could not be read."), FText::FromString(BaseArticyFile)));
         Asset->bMultiFileMerge = false;
         return EReimportResult::Failed;
     }
@@ -347,6 +357,12 @@ EReimportResult::Type UArticyJSONFactory::Reimport(UObject* Obj)
  */
 bool UArticyJSONFactory::ImportFromFile(const FString& FileName, UArticyImportData* Asset) const
 {
+    // One unit for opening the archive, the rest is reported by ImportFromJson.
+    const float FileWork = 1.f + UArticyImportData::ImportFromJsonWork;
+    FArticyImportProgress& Progress = FArticyImportProgress::Get();
+    FArticyImportStageScope StageScope(EArticyImportStage::ReadExport, FileWork, FileWork * Progress.GetExpectedFileCount());
+    Progress.Step(FText::Format(LOCTEXT("OpeningExport", "Opening {0}"), FText::FromString(FPaths::GetCleanFilename(FileName))));
+
     UArticyArchiveReader* Archive = NewObject<UArticyArchiveReader>();
     Archive->OpenArchive(*FileName);
 

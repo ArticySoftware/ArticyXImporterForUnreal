@@ -6,6 +6,7 @@
 #include "ArticyEditorModule.h"
 #include "ArticyImporterHelpers.h"
 #include "ArticyImportData.h"
+#include "ArticyImportProgress.h"
 #include "CodeGeneration/CodeGenerator.h"
 #include "ArticyObject.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -302,9 +303,19 @@ UArticyPackage* FArticyPackageDef::GeneratePackageAsset(UArticyImportData* Data)
 
 	const TMap<FArticyId, FArticyId>& LatestOwnerByObjectId = Data->GetLatestOwnerByObjectId();
 
+	// Report progress in batches, a step per object would only slow the loop down.
+	const int32 ProgressBatch = 32;
+	int32 NumUnreported = 0;
+
 	// Create all contained subassets and register them in the package
 	for (const auto& model : Models)
 	{
+		if (++NumUnreported == ProgressBatch)
+		{
+			FArticyImportProgress::Get().Advance(static_cast<float>(NumUnreported));
+			NumUnreported = 0;
+		}
+
 		const FArticyId ObjId = model.GetId();
 
 		if (const FArticyId* Owner = LatestOwnerByObjectId.Find(ObjId))
@@ -324,6 +335,8 @@ UArticyPackage* FArticyPackageDef::GeneratePackageAsset(UArticyImportData* Data)
 			Data->AddChildToParentCache(model.GetParent(), model.GetId());
 		}
 	}
+
+	FArticyImportProgress::Get().Advance(static_cast<float>(NumUnreported));
 
 	FAssetRegistryModule::AssetCreated(ArticyPackage);
 
@@ -781,8 +794,22 @@ void FArticyPackageDefs::GenerateAssets(UArticyImportData* Data) const
 
 	ArticyPackages.Reset(Packages.Num());
 
+	int32 NumIncluded = 0;
+	for (const FArticyPackageDef& Pack : Packages)
+	{
+		NumIncluded += Pack.GetIsIncluded() ? 1 : 0;
+	}
+
+	int32 PackageNumber = 0;
 	for (auto pack : Packages)
 	{
+		if (pack.GetIsIncluded())
+		{
+			FArticyImportProgress::Get().Step(FText::Format(
+				NSLOCTEXT("ArticyPackagesImport", "GeneratingPackage", "Generating package {0} ({1} of {2})"),
+				FText::FromString(pack.GetName()), ++PackageNumber, NumIncluded), 0.f);
+		}
+
 		// Null when a not-included package has no existing asset to refresh.
 		if (UArticyPackage* GeneratedPackage = pack.GeneratePackageAsset(Data))
 		{

@@ -4,6 +4,7 @@
 
 #include "CodeGenerator.h"
 #include "ArticyImportData.h"
+#include "ArticyImportProgress.h"
 #include "DatabaseGenerator.h"
 #include "GlobalVarsGenerator.h"
 #include "InterfacesGenerator.h"
@@ -290,31 +291,43 @@ bool CodeGenerator::GenerateCode(UArticyImportData* Data, bool bAllowRemoval)
 		return false;
 
 	bool bCodeGenerated = false;
+	FArticyImportProgress& Progress = FArticyImportProgress::Get();
 
 	CacheCodeFiles();
 
 	// Generate all files if ObjectDefs or GVs changed
 	if (Data->GetSettings().DidObjectDefsOrGVsChange())
 	{
+		FArticyImportStageScope StageScope(EArticyImportStage::GenerateCode, 7.f);
 		TArray<FString> OutFiles;
 		FString OutFile;
 
+		Progress.Step(LOCTEXT("WritingGlobalVariables", "Writing global variables"));
 		GlobalVarsGenerator::GenerateCode(Data, OutFile);
 		OutFiles.Add(OutFile);
+		Progress.Step(LOCTEXT("WritingDatabase", "Writing database"));
 		DatabaseGenerator::GenerateCode(Data, OutFile);
 		OutFiles.Add(OutFile);
+		Progress.Step(LOCTEXT("WritingInterfaces", "Writing interfaces"));
 		InterfacesGenerator::GenerateCode(Data, OutFile);
 		OutFiles.Add(OutFile);
+		Progress.Step(LOCTEXT("WritingObjectTypes", "Writing object types"));
 		ObjectDefinitionsGenerator::GenerateCode(Data, OutFile);
 		OutFiles.Add(OutFile);
 		/* Generate scripts as well due to them including the generated global variables
 		 * if we remove a GV set but don't regenerate expresso scripts, the resulting class won't compile */
+		Progress.Step(LOCTEXT("WritingExpressoScripts", "Writing expresso scripts"));
 		ExpressoScriptsGenerator::GenerateCode(Data, OutFile);
 		OutFiles.Add(OutFile);
+		Progress.Step(LOCTEXT("WritingTypeSystem", "Writing type system"));
 		ArticyTypeGenerator::GenerateCode(Data, OutFile);
 		OutFiles.Add(OutFile);
+		Progress.Step(LOCTEXT("WritingLocalizer", "Writing localizer"));
 		ArticyLocalizerGenerator::GenerateCode(Data, OutFile);
 		OutFiles.Add(OutFile);
+
+		Progress.SetSummary(EArticyImportStage::GenerateCode, FText::Format(
+			LOCTEXT("GenerateCodeSummary", "{0} {0}|plural(one=file,other=files) in Source/{1}/ArticyGenerated"), OutFiles.Num(), FText::FromString(FApp::GetProjectName())));
 
 		bCodeGenerated = true;
 		if (bAllowRemoval)
@@ -325,8 +338,12 @@ bool CodeGenerator::GenerateCode(UArticyImportData* Data, bool bAllowRemoval)
 	// If object defs or GVs didn't change, but scripts changed, regenerate only expresso scripts
 	else if (Data->GetSettings().DidScriptFragmentsChange())
 	{
+		FArticyImportStageScope StageScope(EArticyImportStage::GenerateCode, 1.f);
+		Progress.Step(LOCTEXT("WritingExpressoScripts", "Writing expresso scripts"));
+
 		FString OutFile;
 		ExpressoScriptsGenerator::GenerateCode(Data, OutFile);
+		Progress.SetSummary(EArticyImportStage::GenerateCode, LOCTEXT("GenerateScriptsSummary", "Expresso scripts only"));
 		bCodeGenerated = true;
 	}
 
@@ -654,6 +671,9 @@ bool CodeGenerator::CleanupEmptyPackageFolders()
  */
 void CodeGenerator::Compile(UArticyImportData* Data)
 {
+	FArticyImportProgress& Progress = FArticyImportProgress::Get();
+	Progress.EnterStage(EArticyImportStage::Compile);
+
 #if WITH_LIVE_CODING && ENGINE_MAJOR_VERSION == 4
 	ILiveCodingModule& LiveCodingModule = FModuleManager::LoadModuleChecked<ILiveCodingModule>("LiveCoding");
 	if (LiveCodingModule.IsEnabledForSession())
@@ -668,6 +688,7 @@ void CodeGenerator::Compile(UArticyImportData* Data)
 #else
 		EAppReturnType::Type ReturnType = FMessageDialog::Open(EAppMsgType::Ok, ErrorText, &ErrorTitle);
 #endif
+		Progress.Fail(ErrorText);
 		return;
 	}
 #endif
@@ -716,9 +737,12 @@ void CodeGenerator::Compile(UArticyImportData* Data)
 	}
 	RestoreCachedVersionHandle = IHotReloadModule::Get().OnModuleCompilerFinished().AddLambda([=](const FString& Log, ECompilationResult::Type Type, bool bSuccess)
 		{
+			FArticyImportProgress& CompileProgress = FArticyImportProgress::Get();
 			if (Type == ECompilationResult::Succeeded || Type == ECompilationResult::UpToDate)
 			{
 				// Do nothing in case compilation succeeded without problems
+				CompileProgress.SetActivity(LOCTEXT("ReloadingModule", "Reloading the game module"));
+				CompileProgress.SetSummary(EArticyImportStage::Compile, LOCTEXT("CompileSummary", "Game module compiled and reloaded"));
 			}
 			else if (Type == ECompilationResult::OtherCompilationError)
 			{
@@ -727,16 +751,22 @@ void CodeGenerator::Compile(UArticyImportData* Data)
 
 				if (bErrorInGeneratedCode)
 				{
+					CompileProgress.Fail(LOCTEXT("CompileErrorGenerated", "The generated articy code did not compile. The previous import was restored."));
 					const bool bCanContinue = RestorePreviousImport(Data, true, Type);
 					if (bCanContinue)
 					{
 						OnCompiled(Data);
 					}
 				}
+				else
+				{
+					CompileProgress.Fail(LOCTEXT("CompileErrorOther", "The project did not compile because of errors outside the generated articy code. Fix them and import again."));
+				}
 			}
 			// In case the compilation was neither successful nor had compile errors, revert just to be safe
 			else
 			{
+				CompileProgress.Fail(LOCTEXT("CompileAborted", "The compilation did not finish. The previous import was restored."));
 				const bool bCanContinue = RestorePreviousImport(Data, true, Type);
 				if (bCanContinue)
 				{
@@ -747,7 +777,16 @@ void CodeGenerator::Compile(UArticyImportData* Data)
 
 	if (!bWaitingForOtherCompile)
 	{
-		HotReloadSupport.DoHotReloadFromEditor(EHotReloadFlags::None /*async*/);
+		Progress.SetActivity(FText::Format(LOCTEXT("CompilingModule", "Compiling {0} (hot reload)"), FText::FromString(FApp::GetProjectName())));
+		const ECompilationResult::Type StartResult = HotReloadSupport.DoHotReloadFromEditor(EHotReloadFlags::None /*async*/);
+		if (StartResult != ECompilationResult::Succeeded && !HotReloadSupport.IsCurrentlyCompiling())
+		{
+			Progress.Fail(LOCTEXT("CompileNotStarted", "The compiler could not be started. See the Output Log for details."));
+		}
+	}
+	else
+	{
+		Progress.SetActivity(LOCTEXT("WaitingForCompile", "Waiting for the running compilation"));
 	}
 }
 
@@ -763,6 +802,24 @@ void CodeGenerator::GenerateAssets(UArticyImportData* Data, bool bAllowRemoval)
 	TGuardValue<bool> GuardIsInitialLoad(GIsInitialLoad, false);
 
 	ensure(Data);
+
+	// Objects dominate the work; the fixed steps get a small share each.
+	int32 NumPackages = 0;
+	int32 NumObjects = 0;
+	for (const FArticyPackageDef& PackDef : Data->GetPackageDefs().GetPackages())
+	{
+		if (PackDef.GetIsIncluded())
+		{
+			++NumPackages;
+			NumObjects += PackDef.GetModels().Num();
+		}
+	}
+	const float FixedWork = FMath::Max(1.f, NumObjects * 0.02f);
+
+	FArticyImportProgress& Progress = FArticyImportProgress::Get();
+	TOptional<FArticyImportStageScope> StageScope;
+	StageScope.Emplace(EArticyImportStage::GenerateAssets, 7.f * FixedWork + NumObjects);
+	Progress.Step(LOCTEXT("UpdatingExistingAssets", "Updating existing assets"), FixedWork);
 
 	// Compiling is done!
 	// Check if UArticyBaseGlobalVariables can be found, otherwise something went wrong!
@@ -780,18 +837,22 @@ void CodeGenerator::GenerateAssets(UArticyImportData* Data, bool bAllowRemoval)
 			"Please make sure the Generated folder in ArticyContent is editable.")))
 	{
 		// Failed to rename generated assets. We can't continue
+		Progress.Fail(LOCTEXT("RenameAssetsFailed", "Previously generated assets could not be renamed. Make sure the Generated folder in ArticyContent is editable."));
 		return;
 	}
 
+	Progress.Step(LOCTEXT("RemovingOutdatedAssets", "Removing outdated assets"), FixedWork);
 	if (bAllowRemoval && !ensureAlwaysMsgf(DeleteGeneratedAssets(Data->GetPackageDefs()),
 		TEXT("DeletedGeneratedAssets() has failed. The Articy X Importer can not proceed without\n"
 			"being able to delete the previously generated assets to replace them with new ones.\n"
 			"Please make sure the Generated folder in ArticyContent is editable.")))
 	{
 		// Failed to delete generated assets. We can't continue
+		Progress.Fail(LOCTEXT("DeleteAssetsFailed", "Previously generated assets could not be deleted. Make sure the Generated folder in ArticyContent is editable."));
 		return;
 	}
 
+	Progress.Step(LOCTEXT("RemovingDuplicates", "Removing duplicate objects"), FixedWork);
 	TMap<FArticyId, FArticyId> LatestOwnerByObjectId;
 	for (const FArticyPackageDef& PackDef : Data->GetPackageDefs().GetPackages())
 	{
@@ -809,20 +870,25 @@ void CodeGenerator::GenerateAssets(UArticyImportData* Data, bool bAllowRemoval)
 	if (!ensureAlwaysMsgf(PurgeDuplicateGeneratedObjects(Data),
 		TEXT("Failed to purge duplicate generated Articy objects by ID.")))
 	{
+		Progress.Fail(LOCTEXT("PurgeDuplicatesFailed", "Duplicate generated articy objects could not be removed."));
 		return;
 	}
 
 	// Generate the global variables asset
+	Progress.Step(LOCTEXT("GeneratingGlobalVariables", "Generating global variables"), FixedWork);
 	GlobalVarsGenerator::GenerateAsset(Data);
 	// Generate the database asset
+	Progress.Step(LOCTEXT("GeneratingDatabase", "Generating database"), FixedWork);
 	UArticyDatabase* ArticyDatabase = DatabaseGenerator::GenerateAsset(Data);
 	if (!ensureAlwaysMsgf(ArticyDatabase != nullptr, TEXT("Could not create ArticyDatabase asset!")))
 	{
 		// Somehow, we failed to load the database. We just need to stop right here and right now.
 		// In the future, it'd be nice to have a popup or notification here. For now, we'll
 		//  have to settle with the ensures.
+		Progress.Fail(LOCTEXT("DatabaseAssetFailed", "The articy database asset could not be created."));
 		return;
 	}
+	Progress.Step(LOCTEXT("GeneratingTypeSystem", "Generating type system"), FixedWork);
 	ArticyTypeGenerator::GenerateAsset(Data);
 
 	// Generate assets for all the imported objects
@@ -830,6 +896,7 @@ void CodeGenerator::GenerateAssets(UArticyImportData* Data, bool bAllowRemoval)
 	ArticyDatabase->SetLoadedPackages(Data->GetPackagesDirect());
 
 	// Store the project hierarchy with the database
+	Progress.Step(LOCTEXT("StoringHierarchy", "Storing project hierarchy"), FixedWork);
 	if (UArticyHierarchyManager* HierarchyManager = ArticyDatabase->GetProjectHierarchy())
 	{
 		TArray<FArticyHierarchyNodeData> HierarchyNodes;
@@ -837,7 +904,14 @@ void CodeGenerator::GenerateAssets(UArticyImportData* Data, bool bAllowRemoval)
 		HierarchyManager->SetSerializedNodes(MoveTemp(HierarchyNodes));
 	}
 
+	Progress.SetSummary(EArticyImportStage::GenerateAssets, FText::Format(
+		LOCTEXT("GenerateAssetsSummary", "{0} {0}|plural(one=package,other=packages), {1} {1}|plural(one=object,other=objects)"), NumPackages, NumObjects));
+
 	// Gather all Articy assets to save them
+	StageScope.Reset();
+	StageScope.Emplace(EArticyImportStage::SaveAssets, 3.f);
+	Progress.Step(LOCTEXT("CollectingAssets", "Collecting assets to save"));
+
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	TArray<FAssetData> GeneratedAssets;
 	AssetRegistryModule.Get().GetAssetsByPath(FName(*ArticyHelpers::GetArticyGeneratedFolder()), GeneratedAssets, true);
@@ -871,13 +945,18 @@ void CodeGenerator::GenerateAssets(UArticyImportData* Data, bool bAllowRemoval)
 	}
 
 	// Save the packages to disk
+	Progress.Step(FText::Format(LOCTEXT("SavingAssets", "Saving {0} asset {0}|plural(one=file,other=files)"), PackagesToSave.Num()));
 	for (UPackage* Package : PackagesToSave) { Package->SetDirtyFlag(true); }
 	if (!UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, true))
 	{
 		UE_LOG(LogArticyEditor, Error, TEXT("Failed to save one or more generated Articy packages."));
+		Progress.Fail(LOCTEXT("SaveAssetsFailed", "One or more generated asset files could not be saved."));
 	}
+	Progress.SetSummary(EArticyImportStage::SaveAssets, FText::Format(
+		LOCTEXT("SaveAssetsSummary", "{0} asset {0}|plural(one=file,other=files) saved"), PackagesToSave.Num()));
 
 	// Clean up empty package subfolders from older imports.
+	Progress.Step(LOCTEXT("CleaningUp", "Cleaning up"));
 	CleanupEmptyPackageFolders();
 
 	FArticyEditorModule::Get().OnAssetsGenerated.Broadcast();

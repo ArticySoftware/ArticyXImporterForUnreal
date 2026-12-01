@@ -96,6 +96,9 @@ public:
 	/** Returns true if an import has been queued and not yet triggered. */
 	bool IsImportQueued();
 
+	/** Opens the Articy X Importer dock tab. */
+	void OpenArticyWindow();
+
 	/** Delegate to bind custom logic you want to perform after the import has successfully finished */
 	FOnCompilationFinished OnCompilationFinished;
 	/** Broadcast after the importer has finished generating the articy asset files. */
@@ -104,8 +107,6 @@ public:
 	FOnImportFinished OnImportFinished;
 
 private:
-	/** Opens the Articy X Importer dock tab. */
-	void OpenArticyWindow();
 	/** Opens the Articy global variables debugger dock tab. */
 	void OpenArticyGVDebugger();
 
@@ -171,4 +172,7 @@ private:
 
 	/** The CustomizationManager has ownership of the factories. These here are cached for removal at shutdown */
 	TArray<const IArticyIdPropertyWidgetCustomizationFactory*> DefaultArticyRefWidgetCustomizationFactories;
+
+	/** Shows the import progress as an editor notification. */
+	TSharedPtr<class FArticyImportNotification> ImportNotification;
 };
