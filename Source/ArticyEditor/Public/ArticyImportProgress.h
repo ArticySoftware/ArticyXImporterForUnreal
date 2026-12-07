@@ -77,6 +77,8 @@ struct ARTICYEDITOR_API FArticyImportStageInfo
 
 DECLARE_MULTICAST_DELEGATE(FOnArticyImportProgressChanged);
 
+struct FArticyImportStageScope;
+
 /**
  * @brief Tracks the stage and progress of the current articy import.
  *
