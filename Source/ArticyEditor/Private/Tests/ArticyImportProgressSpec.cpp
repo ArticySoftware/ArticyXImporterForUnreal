@@ -29,7 +29,7 @@ void FArticyImportProgressSpec::Define()
 	{
 		It("starts a running import with every stage pending", [this]()
 		{
-			TestTrue(TEXT("idle before"), Progress.GetState() == EArticyImportState::Idle);
+			TestTrue(TEXT("idle before"), Progress.GetState() == EArticyImportRunState::Idle);
 
 			Progress.Begin(EArticyImportKind::FullReimport);
 
@@ -102,7 +102,7 @@ void FArticyImportProgressSpec::Define()
 		{
 			Progress.EnterStage(EArticyImportStage::GenerateAssets);
 
-			TestTrue(TEXT("still idle"), Progress.GetState() == EArticyImportState::Idle);
+			TestTrue(TEXT("still idle"), Progress.GetState() == EArticyImportRunState::Idle);
 			TestTrue(TEXT("stage untouched"), StateOf(EArticyImportStage::GenerateAssets) == EArticyImportStageState::Pending);
 		});
 	});
@@ -189,7 +189,7 @@ void FArticyImportProgressSpec::Define()
 
 			Progress.Finish();
 
-			TestTrue(TEXT("succeeded"), Progress.GetState() == EArticyImportState::Succeeded);
+			TestTrue(TEXT("succeeded"), Progress.GetState() == EArticyImportRunState::Succeeded);
 			TestTrue(TEXT("assets completed"), StateOf(EArticyImportStage::GenerateAssets) == EArticyImportStageState::Completed);
 			TestTrue(TEXT("save skipped"), StateOf(EArticyImportStage::SaveAssets) == EArticyImportStageState::Skipped);
 			TestEqual(TEXT("summary kept"), Progress.GetStage(EArticyImportStage::GenerateAssets).Summary.ToString(), FString(TEXT("3 packages")));
@@ -209,7 +209,7 @@ void FArticyImportProgressSpec::Define()
 
 			Progress.Fail(FText::FromString(TEXT("did not compile")));
 
-			TestTrue(TEXT("failed"), Progress.GetState() == EArticyImportState::Failed);
+			TestTrue(TEXT("failed"), Progress.GetState() == EArticyImportRunState::Failed);
 			TestEqual(TEXT("reason"), Progress.GetFailureReason().ToString(), FString(TEXT("did not compile")));
 			TestTrue(TEXT("read completed"), StateOf(EArticyImportStage::ReadExport) == EArticyImportStageState::Completed);
 			TestTrue(TEXT("compile failed"), StateOf(EArticyImportStage::Compile) == EArticyImportStageState::Failed);
@@ -226,7 +226,7 @@ void FArticyImportProgressSpec::Define()
 			Progress.Fail(FText::FromString(TEXT("second")));
 			Progress.EnterStage(EArticyImportStage::GenerateAssets);
 
-			TestTrue(TEXT("still failed"), Progress.GetState() == EArticyImportState::Failed);
+			TestTrue(TEXT("still failed"), Progress.GetState() == EArticyImportRunState::Failed);
 			TestEqual(TEXT("first reason kept"), Progress.GetFailureReason().ToString(), FString(TEXT("first")));
 			TestTrue(TEXT("assets not entered"), StateOf(EArticyImportStage::GenerateAssets) == EArticyImportStageState::Pending);
 		});
@@ -306,7 +306,7 @@ void FArticyImportProgressSpec::Define()
 				TestTrue(TEXT("running inside"), FArticyImportProgress::Get().IsRunning());
 			}
 
-			TestTrue(TEXT("failed"), FArticyImportProgress::Get().GetState() == EArticyImportState::Failed);
+			TestTrue(TEXT("failed"), FArticyImportProgress::Get().GetState() == EArticyImportRunState::Failed);
 			TestFalse(TEXT("has a reason"), FArticyImportProgress::Get().GetFailureReason().IsEmpty());
 		});
 
@@ -327,7 +327,7 @@ void FArticyImportProgressSpec::Define()
 				FArticyImportProgress::Get().Finish();
 			}
 
-			TestTrue(TEXT("succeeded"), FArticyImportProgress::Get().GetState() == EArticyImportState::Succeeded);
+			TestTrue(TEXT("succeeded"), FArticyImportProgress::Get().GetState() == EArticyImportRunState::Succeeded);
 		});
 
 		It("turns into a full reimport when one is nested", [this]()
@@ -407,7 +407,7 @@ void FArticyImportProgressSpec::Define()
 				FArticyImportProgress::Get().Step(FText::FromString(TEXT("step")));
 			}
 
-			TestTrue(TEXT("still idle"), FArticyImportProgress::Get().GetState() == EArticyImportState::Idle);
+			TestTrue(TEXT("still idle"), FArticyImportProgress::Get().GetState() == EArticyImportRunState::Idle);
 		});
 	});
 }

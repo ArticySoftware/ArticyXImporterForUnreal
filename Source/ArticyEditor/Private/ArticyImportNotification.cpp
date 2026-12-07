@@ -72,7 +72,7 @@ void FArticyImportNotification::OnProgressChanged()
 
 	switch (Progress.GetState())
 	{
-	case EArticyImportState::Running:
+	case EArticyImportRunState::Running:
 		// The content reads the tracker, so one notification serves the whole import.
 		if (!Item.IsValid() || Item->GetCompletionState() != SNotificationItem::CS_Pending)
 		{
@@ -96,11 +96,11 @@ void FArticyImportNotification::OnProgressChanged()
 		}
 		break;
 
-	case EArticyImportState::Succeeded:
-	case EArticyImportState::Failed:
+	case EArticyImportRunState::Succeeded:
+	case EArticyImportRunState::Failed:
 		if (Item.IsValid() && Item->GetCompletionState() == SNotificationItem::CS_Pending)
 		{
-			const bool bSucceeded = Progress.GetState() == EArticyImportState::Succeeded;
+			const bool bSucceeded = Progress.GetState() == EArticyImportRunState::Succeeded;
 			Item->SetCompletionState(bSucceeded ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 			// Leave failures up long enough to be read.
 			Item->SetExpireDuration(bSucceeded ? 5.f : 15.f);

@@ -174,7 +174,7 @@ TSharedRef<SWidget> SArticyImportProgress::BuildFullLayout()
 		.Padding(0.f, 10.f, 0.f, 0.f)
 		[
 			SNew(SHorizontalBox)
-				.Visibility_Lambda([]() { return ImportProgress().GetState() == EArticyImportState::Failed ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Visibility_Lambda([]() { return ImportProgress().GetState() == EArticyImportRunState::Failed ? EVisibility::Visible : EVisibility::Collapsed; })
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.f)
 				.VAlign(VAlign_Center)
@@ -253,7 +253,7 @@ TSharedRef<SWidget> SArticyImportProgress::BuildCompactLayout()
 						[
 							SNew(STextBlock)
 								.Font(GetTextFont(TEXT("Regular"), 9))
-								.ColorAndOpacity_Lambda([]() { return FSlateColor(ImportProgress().GetState() == EArticyImportState::Failed ? FailureColor : MutedTextColor); })
+								.ColorAndOpacity_Lambda([]() { return FSlateColor(ImportProgress().GetState() == EArticyImportRunState::Failed ? FailureColor : MutedTextColor); })
 								.AutoWrapText_Lambda([]() { return !ImportProgress().IsRunning(); })
 								.Text(this, &SArticyImportProgress::GetCurrentDetailText)
 						]
@@ -455,9 +455,9 @@ FText SArticyImportProgress::GetTitleText() const
 	const FText Kind = FArticyImportProgress::GetKindName(ImportProgress().GetKind());
 	switch (ImportProgress().GetState())
 	{
-	case EArticyImportState::Running: return FText::Format(LOCTEXT("TitleRunning", "{0} in progress"), Kind);
-	case EArticyImportState::Succeeded: return FText::Format(LOCTEXT("TitleSucceeded", "{0} finished"), Kind);
-	case EArticyImportState::Failed: return FText::Format(LOCTEXT("TitleFailed", "{0} failed"), Kind);
+	case EArticyImportRunState::Running: return FText::Format(LOCTEXT("TitleRunning", "{0} in progress"), Kind);
+	case EArticyImportRunState::Succeeded: return FText::Format(LOCTEXT("TitleSucceeded", "{0} finished"), Kind);
+	case EArticyImportRunState::Failed: return FText::Format(LOCTEXT("TitleFailed", "{0} failed"), Kind);
 	default: return LOCTEXT("TitleIdle", "Ready to import");
 	}
 }
@@ -467,15 +467,15 @@ FText SArticyImportProgress::GetTimingText() const
 	const FText Elapsed = FArticyImportProgress::FormatDuration(ImportProgress().GetElapsedSeconds());
 	switch (ImportProgress().GetState())
 	{
-	case EArticyImportState::Running:
+	case EArticyImportRunState::Running:
 	{
 		int32 Step = 0;
 		int32 NumSteps = 0;
 		ImportProgress().GetStepNumbers(Step, NumSteps);
 		return FText::Format(LOCTEXT("TimingRunning", "Step {0} of {1}  ·  {2}"), FText::AsNumber(FMath::Max(1, Step)), FText::AsNumber(NumSteps), Elapsed);
 	}
-	case EArticyImportState::Succeeded:
-	case EArticyImportState::Failed:
+	case EArticyImportRunState::Succeeded:
+	case EArticyImportRunState::Failed:
 		return FText::Format(LOCTEXT("TimingDone", "{0}  ·  {1}"), Elapsed, FText::FromString(ImportProgress().GetFinishTime().ToString(TEXT("%H:%M:%S"))));
 	default:
 		return LOCTEXT("TimingIdle", "The progress of the next import is shown here");
@@ -486,8 +486,8 @@ FText SArticyImportProgress::GetHeaderGlyph() const
 {
 	switch (ImportProgress().GetState())
 	{
-	case EArticyImportState::Succeeded: return MakeGlyph(GlyphCheckCircle);
-	case EArticyImportState::Failed: return MakeGlyph(GlyphTimesCircle);
+	case EArticyImportRunState::Succeeded: return MakeGlyph(GlyphCheckCircle);
+	case EArticyImportRunState::Failed: return MakeGlyph(GlyphTimesCircle);
 	default: return MakeGlyph(GlyphCircleOutline);
 	}
 }
@@ -496,9 +496,9 @@ FSlateColor SArticyImportProgress::GetStateColor() const
 {
 	switch (ImportProgress().GetState())
 	{
-	case EArticyImportState::Running: return AccentColor;
-	case EArticyImportState::Succeeded: return SuccessColor;
-	case EArticyImportState::Failed: return FailureColor;
+	case EArticyImportRunState::Running: return AccentColor;
+	case EArticyImportRunState::Succeeded: return SuccessColor;
+	case EArticyImportRunState::Failed: return FailureColor;
 	default: return PendingColor;
 	}
 }
@@ -517,18 +517,18 @@ FText SArticyImportProgress::GetCurrentDetailText() const
 {
 	switch (ImportProgress().GetState())
 	{
-	case EArticyImportState::Running:
+	case EArticyImportRunState::Running:
 	{
 		const EArticyImportStage Stage = ImportProgress().GetCurrentStage();
 		return Stage == EArticyImportStage::Count ? LOCTEXT("DetailStarting", "Starting…") : GetStageDetail(Stage);
 	}
-	case EArticyImportState::Succeeded:
+	case EArticyImportRunState::Succeeded:
 	{
 		// The asset stage carries the most telling result.
 		const FText& Summary = ImportProgress().GetStage(EArticyImportStage::GenerateAssets).Summary;
 		return Summary.IsEmpty() ? LOCTEXT("DetailSucceeded", "The articy:draft data is up to date.") : Summary;
 	}
-	case EArticyImportState::Failed:
+	case EArticyImportRunState::Failed:
 		return ImportProgress().GetFailureReason();
 	default:
 		return FText::GetEmpty();
@@ -538,7 +538,7 @@ FText SArticyImportProgress::GetCurrentDetailText() const
 TOptional<float> SArticyImportProgress::GetOverallPercent() const
 {
 	// A failed import keeps a full bar in the failure color.
-	if (ImportProgress().GetState() == EArticyImportState::Failed)
+	if (ImportProgress().GetState() == EArticyImportRunState::Failed)
 	{
 		return 1.f;
 	}

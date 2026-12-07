@@ -56,7 +56,7 @@ FArticyImportProgress& FArticyImportProgress::Get()
 
 void FArticyImportProgress::Begin(EArticyImportKind InKind)
 {
-	State = EArticyImportState::Running;
+	State = EArticyImportRunState::Running;
 	Kind = InKind;
 	CurrentStage = EArticyImportStage::Count;
 	for (FArticyImportStageInfo& Stage : Stages)
@@ -74,7 +74,7 @@ void FArticyImportProgress::Begin(EArticyImportKind InKind)
 
 void FArticyImportProgress::Reset()
 {
-	State = EArticyImportState::Idle;
+	State = EArticyImportRunState::Idle;
 	CurrentStage = EArticyImportStage::Count;
 	for (FArticyImportStageInfo& Stage : Stages)
 	{
@@ -96,7 +96,7 @@ void FArticyImportProgress::EnterStage(EArticyImportStage Stage, float TotalWork
 	}
 
 	// A second pass inside the same request (e.g. a full reimport right after the first import).
-	if (State == EArticyImportState::Succeeded && ScopeDepth > 0)
+	if (State == EArticyImportRunState::Succeeded && ScopeDepth > 0)
 	{
 		Begin(Kind);
 	}
@@ -212,14 +212,14 @@ void FArticyImportProgress::Fail(const FText& Reason)
 	}
 
 	FailureReason = Reason;
-	End(EArticyImportState::Failed);
+	End(EArticyImportRunState::Failed);
 }
 
 void FArticyImportProgress::Finish()
 {
 	if (IsRunning())
 	{
-		End(EArticyImportState::Succeeded);
+		End(EArticyImportRunState::Succeeded);
 	}
 }
 
@@ -230,7 +230,7 @@ bool FArticyImportProgress::IsWaitingForCompile() const
 
 float FArticyImportProgress::GetOverallFraction() const
 {
-	if (State == EArticyImportState::Succeeded)
+	if (State == EArticyImportRunState::Succeeded)
 	{
 		return 1.f;
 	}
@@ -251,7 +251,7 @@ float FArticyImportProgress::GetOverallFraction() const
 
 double FArticyImportProgress::GetElapsedSeconds() const
 {
-	if (State == EArticyImportState::Idle)
+	if (State == EArticyImportRunState::Idle)
 	{
 		return 0.0;
 	}
@@ -348,9 +348,9 @@ void FArticyImportProgress::EndStage(EArticyImportStage Stage, EArticyImportStag
 	}
 }
 
-void FArticyImportProgress::End(EArticyImportState NewState)
+void FArticyImportProgress::End(EArticyImportRunState NewState)
 {
-	const bool bSucceeded = NewState == EArticyImportState::Succeeded;
+	const bool bSucceeded = NewState == EArticyImportRunState::Succeeded;
 	for (int32 i = 0; i < NumStages; ++i)
 	{
 		const EArticyImportStage Stage = static_cast<EArticyImportStage>(i);

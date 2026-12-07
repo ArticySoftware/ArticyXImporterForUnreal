@@ -40,7 +40,7 @@ enum class EArticyImportStageState : uint8
 };
 
 /** The overall state of the importer. */
-enum class EArticyImportState : uint8
+enum class EArticyImportRunState : uint8
 {
 	Idle,
 	Running,
@@ -115,8 +115,8 @@ public:
 	void SetExpectedFileCount(int32 Count) { ExpectedFileCount = FMath::Max(1, Count); }
 	int32 GetExpectedFileCount() const { return ExpectedFileCount; }
 
-	EArticyImportState GetState() const { return State; }
-	bool IsRunning() const { return State == EArticyImportState::Running; }
+	EArticyImportRunState GetState() const { return State; }
+	bool IsRunning() const { return State == EArticyImportRunState::Running; }
 	EArticyImportKind GetKind() const { return Kind; }
 	const FArticyImportStageInfo& GetStage(EArticyImportStage Stage) const { return Stages[static_cast<int32>(Stage)]; }
 	/** @return The active stage, or Count if none is. */
@@ -148,9 +148,9 @@ private:
 
 	FArticyImportStageInfo& StageRef(EArticyImportStage Stage) { return Stages[static_cast<int32>(Stage)]; }
 	void EndStage(EArticyImportStage Stage, EArticyImportStageState NewState);
-	void End(EArticyImportState NewState);
+	void End(EArticyImportRunState NewState);
 
-	EArticyImportState State = EArticyImportState::Idle;
+	EArticyImportRunState State = EArticyImportRunState::Idle;
 	EArticyImportKind Kind = EArticyImportKind::ImportChanges;
 	EArticyImportStage CurrentStage = EArticyImportStage::Count;
 	FArticyImportStageInfo Stages[static_cast<int32>(EArticyImportStage::Count)];
