@@ -305,10 +305,7 @@ FText FArticyImportProgress::FormatDuration(double Seconds)
 	Seconds = FMath::Max(0.0, Seconds);
 	if (Seconds < 59.95)
 	{
-		FNumberFormattingOptions Options;
-		Options.MinimumFractionalDigits = 1;
-		Options.MaximumFractionalDigits = 1;
-		return FText::Format(LOCTEXT("DurationSeconds", "{0} s"), FText::AsNumber(Seconds, &Options));
+		return FText::FromString(FString::Printf(TEXT("%.1f s"), Seconds));
 	}
 
 	const int32 Total = FMath::RoundToInt(static_cast<float>(Seconds));
