@@ -7,6 +7,9 @@
 #include "ArticyPluginSettings.h"
 #include "ArticyTestLocalizer.h"
 #include "Misc/EngineVersionComparison.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 
 #if WITH_AUTOMATION_TESTS
 
@@ -25,10 +28,13 @@ namespace
 		const TCHAR* Value;
 	};
 
-	/** Replaces the articy string table, as loading another language does. */
-	void RegisterArticyTable(std::initializer_list<FTableEntry> Entries)
+	// A culture no project exports, so its tables only come from the tests.
+	const TCHAR* TestCulture = TEXT("qx");
+
+	/** Replaces a string table, the articy one unless another ID is given. */
+	void RegisterArticyTable(std::initializer_list<FTableEntry> Entries, const FName TableId = ArticyTableId)
 	{
-		FStringTableRegistry::Get().UnregisterStringTable(ArticyTableId);
+		FStringTableRegistry::Get().UnregisterStringTable(TableId);
 
 		FStringTableRef Table = FStringTable::NewStringTable();
 		Table->SetNamespace(TEXT("ARTICY"));
@@ -41,7 +47,7 @@ namespace
 			Table->SetSourceString(FTextKey(FString(Entry.Key)), FString(Entry.Value));
 #endif
 		}
-		FStringTableRegistry::Get().RegisterStringTable(ArticyTableId, Table);
+		FStringTableRegistry::Get().RegisterStringTable(TableId, Table);
 	}
 
 	/** Removes the test table and puts back the one of the project, if there is one. */
@@ -61,10 +67,142 @@ namespace
 BEGIN_DEFINE_SPEC(FArticyLocalizerSystemSpec, "Articy.Runtime.LocalizerSystem",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	bool bSavedClearOnSwitch = true;
+	FString SavedFallbackCulture;
+	FString CultureDir;
 END_DEFINE_SPEC(FArticyLocalizerSystemSpec)
 
 void FArticyLocalizerSystemSpec::Define()
 {
+	Describe("A text of another culture", [this]()
+	{
+		AfterEach([this]()
+		{
+			FStringTableRegistry::Get().UnregisterStringTable(UArticyLocalizerSystem::GetCultureTableId(TestCulture));
+		});
+
+		It("is found without changing the language", [this]()
+		{
+			RegisterArticyTable({ { TableKey, TEXT("Fallback text") } }, UArticyLocalizerSystem::GetCultureTableId(TestCulture));
+			UArticyTestLocalizer* Localizer = NewObject<UArticyTestLocalizer>();
+
+			FText Text;
+			TestTrue(TEXT("found"), Localizer->FindTextForCulture(TestCulture, TableKey, Text));
+			TestEqual(TEXT("text"), Text.ToString(), FString(TEXT("Fallback text")));
+		});
+
+		It("is found in the parent culture of a specific one", [this]()
+		{
+			RegisterArticyTable({ { TableKey, TEXT("Fallback text") } }, UArticyLocalizerSystem::GetCultureTableId(TestCulture));
+			UArticyTestLocalizer* Localizer = NewObject<UArticyTestLocalizer>();
+
+			FText Text;
+			TestTrue(TEXT("found"), Localizer->FindTextForCulture(FString(TestCulture) + TEXT("-QY"), TableKey, Text));
+		});
+
+		It("is not found for an empty entry or a culture that is not exported", [this]()
+		{
+			RegisterArticyTable({ { TableKey, TEXT("") } }, UArticyLocalizerSystem::GetCultureTableId(TestCulture));
+			UArticyTestLocalizer* Localizer = NewObject<UArticyTestLocalizer>();
+
+			FText Text;
+			TestFalse(TEXT("empty"), Localizer->FindTextForCulture(TestCulture, TableKey, Text));
+			TestFalse(TEXT("not exported"), Localizer->FindTextForCulture(TEXT("qz"), TableKey, Text));
+			TestEqual(TEXT("backup"), Localizer->LocalizeStringForCulture(nullptr, TEXT("qz"), FText::FromString(TableKey), false).ToString(), FString(TableKey));
+		});
+	});
+
+	Describe("A culture string table file", [this]()
+	{
+		BeforeEach([this]()
+		{
+			CultureDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("ArticyTests/CultureTables"));
+			FFileHelper::SaveStringToFile(
+				FString::Printf(TEXT("\"Key\",\"SourceString\",\"PackageId\"\n\"%s\",\"From file\",\"Pkg\"\n"), TableKey),
+				*(CultureDir / TestCulture / TEXT("ARTICY.csv")), FFileHelper::EEncodingOptions::ForceUTF8);
+		});
+
+		AfterEach([this]()
+		{
+			FStringTableRegistry::Get().UnregisterStringTable(UArticyLocalizerSystem::GetCultureTableId(TestCulture));
+			IFileManager::Get().DeleteDirectory(*CultureDir, false, true);
+		});
+
+		It("is loaded on the first lookup and unloaded on release", [this]()
+		{
+			UArticyTestLocalizer* Localizer = NewObject<UArticyTestLocalizer>();
+			Localizer->CultureTableDir = CultureDir;
+			TestEqual(TEXT("nothing loaded"), Localizer->GetNumLoadedCultures(), 0);
+
+			FText Text;
+			TestTrue(TEXT("found"), Localizer->FindTextForCulture(TestCulture, TableKey, Text));
+			TestEqual(TEXT("text"), Text.ToString(), FString(TEXT("From file")));
+			TestEqual(TEXT("loaded"), Localizer->GetNumLoadedCultures(), 1);
+
+			Localizer->ReleaseCulture(TestCulture);
+			TestEqual(TEXT("released"), Localizer->GetNumLoadedCultures(), 0);
+			TestFalse(TEXT("unregistered"), FStringTableRegistry::Get().FindStringTable(UArticyLocalizerSystem::GetCultureTableId(TestCulture)).IsValid());
+		});
+	});
+
+	Describe("LocalizeString with a fallback culture", [this]()
+	{
+		BeforeEach([this]()
+		{
+			SavedFallbackCulture = GetDefault<UArticyPluginSettings>()->FallbackCulture;
+			bSavedClearOnSwitch = GetDefault<UArticyPluginSettings>()->bClearLocalizationOnLanguageSwitch;
+			GetMutableDefault<UArticyPluginSettings>()->bClearLocalizationOnLanguageSwitch = true;
+			RegisterArticyTable({ { TableKey, TEXT("Fallback text") } }, UArticyLocalizerSystem::GetCultureTableId(TestCulture));
+		});
+
+		AfterEach([this]()
+		{
+			GetMutableDefault<UArticyPluginSettings>()->FallbackCulture = SavedFallbackCulture;
+			GetMutableDefault<UArticyPluginSettings>()->bClearLocalizationOnLanguageSwitch = bSavedClearOnSwitch;
+			FStringTableRegistry::Get().UnregisterStringTable(UArticyLocalizerSystem::GetCultureTableId(TestCulture));
+			RestoreArticyTable();
+		});
+
+		It("uses its text for a key the current language lacks", [this]()
+		{
+			GetMutableDefault<UArticyPluginSettings>()->FallbackCulture = TestCulture;
+			RegisterArticyTable({});
+			UArticyTestLocalizer* Localizer = NewObject<UArticyTestLocalizer>();
+			Localizer->SetDataLoaded(true);
+
+			TestEqual(TEXT("fallback"), Localizer->LocalizeString(nullptr, FText::FromString(TableKey), false).ToString(), FString(TEXT("Fallback text")));
+		});
+
+		It("uses its text for an empty entry of the current language", [this]()
+		{
+			GetMutableDefault<UArticyPluginSettings>()->FallbackCulture = TestCulture;
+			RegisterArticyTable({ { TableKey, TEXT("") } });
+			UArticyTestLocalizer* Localizer = NewObject<UArticyTestLocalizer>();
+			Localizer->SetDataLoaded(true);
+
+			TestEqual(TEXT("fallback"), Localizer->LocalizeString(nullptr, FText::FromString(TableKey), false).ToString(), FString(TEXT("Fallback text")));
+		});
+
+		It("prefers the text of the current language", [this]()
+		{
+			GetMutableDefault<UArticyPluginSettings>()->FallbackCulture = TestCulture;
+			RegisterArticyTable({ { TableKey, TEXT("Current text") } });
+			UArticyTestLocalizer* Localizer = NewObject<UArticyTestLocalizer>();
+			Localizer->SetDataLoaded(true);
+
+			TestEqual(TEXT("current"), Localizer->LocalizeString(nullptr, FText::FromString(TableKey), false).ToString(), FString(TEXT("Current text")));
+		});
+
+		It("is not used when none is set", [this]()
+		{
+			GetMutableDefault<UArticyPluginSettings>()->FallbackCulture = FString();
+			RegisterArticyTable({});
+			UArticyTestLocalizer* Localizer = NewObject<UArticyTestLocalizer>();
+			Localizer->SetDataLoaded(true);
+
+			TestEqual(TEXT("key"), Localizer->LocalizeString(nullptr, FText::FromString(TableKey), false).ToString(), FString(TableKey));
+		});
+	});
+
 	Describe("LocalizeString before the string table is loaded", [this]()
 	{
 		It("returns the backup text when one is given", [this]()

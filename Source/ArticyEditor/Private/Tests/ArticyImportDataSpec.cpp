@@ -32,6 +32,30 @@ namespace
 		}
 		return FString();
 	}
+
+	// Adds a text with the given (culture, text) pairs, in articy's order.
+	void AddText(TMap<FString, FArticyTexts>& Texts, const FString& Key, std::initializer_list<TPair<FString, FString>> Content, const FString& VoAsset = FString())
+	{
+		FArticyTexts& Text = Texts.Add(Key);
+		for (const TPair<FString, FString>& Entry : Content)
+		{
+			FArticyTextDef Def;
+			Def.Text = Entry.Value;
+			Def.VoAsset = VoAsset.IsEmpty() ? FString() : VoAsset + TEXT("_") + Entry.Key;
+			Text.Content.Add(Entry.Key, Def);
+		}
+	}
+
+	// Gets the source string of a row, or "<none>".
+	FString FindRow(const TArray<FArticyCsvRow>& Rows, const FString& Key)
+	{
+		for (const FArticyCsvRow& Row : Rows)
+		{
+			if (Row.Key == Key)
+				return Row.SourceString;
+		}
+		return TEXT("<none>");
+	}
 }
 
 BEGIN_DEFINE_SPEC(FArticyImportDataSpec, "Articy.Editor.ImportData",
@@ -40,6 +64,80 @@ END_DEFINE_SPEC(FArticyImportDataSpec)
 
 void FArticyImportDataSpec::Define()
 {
+	Describe("FindFillLanguage", [this]()
+	{
+		It("picks the language most texts list first", [this]()
+		{
+			TMap<FString, FArticyTexts> Texts;
+			AddText(Texts, TEXT("A"), { {TEXT("en"), TEXT("A")}, {TEXT("de"), TEXT("A_de")} });
+			AddText(Texts, TEXT("B"), { {TEXT("en"), TEXT("B")} });
+			AddText(Texts, TEXT("C"), { {TEXT("de"), TEXT("C_de")} });
+
+			TestEqual(TEXT("primary"), UArticyImportData::FindFillLanguage({ &Texts }, FString()), FString(TEXT("en")));
+		});
+
+		It("prefers the fallback culture when it is exported", [this]()
+		{
+			TMap<FString, FArticyTexts> Texts;
+			AddText(Texts, TEXT("A"), { {TEXT("en"), TEXT("A")}, {TEXT("de"), TEXT("A_de")} });
+
+			TestEqual(TEXT("fallback"), UArticyImportData::FindFillLanguage({ &Texts }, TEXT("de")), FString(TEXT("de")));
+			TestEqual(TEXT("not exported"), UArticyImportData::FindFillLanguage({ &Texts }, TEXT("fr")), FString(TEXT("en")));
+		});
+	});
+
+	Describe("ProcessStrings", [this]()
+	{
+		It("fills a missing translation from the fill language, not the first one listed", [this]()
+		{
+			TMap<FString, FArticyTexts> Texts;
+			AddText(Texts, TEXT("A"), { {TEXT("en"), TEXT("Hello")}, {TEXT("fr"), TEXT("Bonjour")} }, TEXT("VO"));
+
+			TArray<FArticyCsvRow> Rows;
+			UArticyImportData::ProcessStrings(Rows, Texts, TEXT("de"), TEXT("Pkg"), TEXT("fr"), true);
+
+			TestEqual(TEXT("text"), FindRow(Rows, TEXT("A")), FString(TEXT("Bonjour")));
+			TestEqual(TEXT("vo"), FindRow(Rows, TEXT("A.VOAsset")), FString(TEXT("VO_fr")));
+		});
+
+		It("falls back to the first language when the text lacks the fill language", [this]()
+		{
+			TMap<FString, FArticyTexts> Texts;
+			AddText(Texts, TEXT("A"), { {TEXT("en"), TEXT("Hello")} });
+
+			TArray<FArticyCsvRow> Rows;
+			UArticyImportData::ProcessStrings(Rows, Texts, TEXT("de"), TEXT("Pkg"), TEXT("fr"), true);
+
+			TestEqual(TEXT("text"), FindRow(Rows, TEXT("A")), FString(TEXT("Hello")));
+		});
+
+		It("leaves a missing translation out when filling is off", [this]()
+		{
+			TMap<FString, FArticyTexts> Texts;
+			AddText(Texts, TEXT("A"), { {TEXT("en"), TEXT("Hello")}, {TEXT("de"), TEXT("Hallo")} });
+			AddText(Texts, TEXT("B"), { {TEXT("en"), TEXT("Bye")} }, TEXT("VO"));
+
+			TArray<FArticyCsvRow> Rows;
+			const int Written = UArticyImportData::ProcessStrings(Rows, Texts, TEXT("de"), TEXT("Pkg"), TEXT("en"), false);
+
+			TestEqual(TEXT("count"), Written, 1);
+			TestEqual(TEXT("translated"), FindRow(Rows, TEXT("A")), FString(TEXT("Hallo")));
+			TestEqual(TEXT("untranslated"), FindRow(Rows, TEXT("B")), FString(TEXT("<none>")));
+			TestEqual(TEXT("untranslated vo"), FindRow(Rows, TEXT("B.VOAsset")), FString(TEXT("<none>")));
+		});
+
+		It("always fills the default table", [this]()
+		{
+			TMap<FString, FArticyTexts> Texts;
+			AddText(Texts, TEXT("A"), { {TEXT("en"), TEXT("Hello")}, {TEXT("de"), TEXT("Hallo")} });
+
+			TArray<FArticyCsvRow> Rows;
+			UArticyImportData::ProcessStrings(Rows, Texts, FString(), TEXT("Pkg"), TEXT("de"), false);
+
+			TestEqual(TEXT("default"), FindRow(Rows, TEXT("A")), FString(TEXT("Hallo")));
+		});
+	});
+
 	Describe("FAdiSettings::ImportFromJson", [this]()
 	{
 		It("parses settings when the Settings node is included", [this]()

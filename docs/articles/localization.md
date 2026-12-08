@@ -52,6 +52,22 @@ This allows you to easily access text properties using predefined functions.
 
 To change the language in Unreal, you can use the built-in Unreal localization system to change the active language of the game. The **String Table** system integrated by **ArticyImporter** will automatically use the correct language for all localized properties.
 
+#### Texts of Another Culture and Fallback
+
+`UArticyLocalizerSystem::FindTextForCulture` looks up a key in any exported culture without changing the language. The culture's string table is loaded on first use and stays loaded until `ReleaseCulture` or `ClearLocalizationDatabase`. A culture that was not exported falls back to its parent, e.g. `pt-BR` to `pt`.
+
+```cpp
+FText English;
+if (UArticyLocalizerSystem::Get()->FindTextForCulture(TEXT("en"), Key, English)) { /* ... */ }
+
+FText Subtitle = Fragment->GetTextForCulture(TEXT("en"));
+USoundWave* Voice = Fragment->GetVOAssetForCulture(this, TEXT("de"));
+```
+
+Set **Fallback culture** in the plugin settings to use another culture's text and VO asset whenever the current language has none. Its table is only loaded on the first miss.
+
+When importing, a language without a translation for a text gets the text of the fallback culture, or of the primary language if no fallback culture is set. Turn off **Fill missing translations on import** to leave those keys out, so the fallback happens at runtime and **Error on missing text** reports the gaps. Run a full reimport after changing either setting.
+
 #### Including String Tables in the Game Package
 
 Ensure that the CSV files generated for string tables are included in your final game package. These are located in the `ArticyContent/Generated` folder, and they must be loaded at runtime for localization to work properly in the shipped game.
@@ -76,6 +92,10 @@ You can also access custom localized properties via Blueprints using the generat
 
 1. Select the object.
 2. Use the **Get Property (Localized)** node to retrieve the localized version of a custom property (such as **VoiceActor**).
+
+#### Texts of Another Culture in Blueprint
+
+**Get Text For Culture** and **Get VO Asset For Culture** on an object with text return its text or VO asset in the given culture. **Get Text For Culture** on the localizer system does the same for any string table key, and **Release Culture** unloads a culture's table again.
 
 #### Changing the Active Language in Blueprint
 

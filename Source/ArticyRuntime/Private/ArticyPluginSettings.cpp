@@ -24,6 +24,7 @@ UArticyPluginSettings::UArticyPluginSettings()
 	bAllowInvalidTokens = true;
 	bClearLocalizationOnLanguageSwitch = true;
 	bErrorOnMissingText = false;
+	bFillMissingTranslations = true;
 	bCheckForPluginUpdates = true;
 
 	bSortChildrenAtGeneration = false;
