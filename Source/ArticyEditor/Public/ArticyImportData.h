@@ -499,6 +499,28 @@ public:
 	/** Amount of work ImportFromJson reports to FArticyImportProgress. */
 	static constexpr float ImportFromJsonWork = 14.f;
 
+	/**
+	 * @brief Picks the language a missing translation is filled from.
+	 *
+	 * @param TextSets The imported texts; articy lists the primary language first in each.
+	 * @param FallbackCulture The fallback culture of the plugin settings, used if any text has it.
+	 * @return The fallback culture, else the language most texts list first; empty if there are no texts.
+	 */
+	static FString FindFillLanguage(const TArray<const TMap<FString, FArticyTexts>*>& TextSets, const FString& FallbackCulture);
+
+	/**
+	 * @brief Adds the string table rows of one culture for a set of texts.
+	 *
+	 * @param OutRows Receives the rows.
+	 * @param Data The texts, keyed by string table key.
+	 * @param Culture The culture of the table; empty for the default table, which is always filled.
+	 * @param PackageId The package the texts belong to.
+	 * @param FillLanguage The language a text the culture lacks is filled from; the first one if the text lacks it too.
+	 * @param bFillMissing Whether texts the culture lacks are filled or left out.
+	 * @return The number of texts written.
+	 */
+	static int ProcessStrings(TArray<FArticyCsvRow>& OutRows, const TMap<FString, FArticyTexts>& Data, const FString& Culture, const FString& PackageId, const FString& FillLanguage, bool bFillMissing);
+
 	const static TWeakObjectPtr<UArticyImportData> GetImportData();
 	const FAdiSettings& GetSettings() const { return Settings; }
 	FAdiSettings& GetSettings() { return Settings; }
@@ -593,7 +615,6 @@ private:
 	TMap<FArticyId, FArticyId> LatestOwnerByObjectId;
 
 	void ImportAudioAssets(const FString& BaseContentDir);
-	int ProcessStrings(TArray<FArticyCsvRow>& OutRows, const TMap<FString, FArticyTexts>& Data, const TPair<FString, FArticyLanguageDef>& Language, const FString& PackageId);
 
 	/**
 	 * Deletes stale string table .csv files; the generated localizer registers every

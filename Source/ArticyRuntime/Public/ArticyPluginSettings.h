@@ -112,6 +112,21 @@ public:
 	bool bErrorOnMissingText;
 
 	/**
+	 * Culture whose texts and VO assets are used when the current language has none, e.g. "en".
+	 * Its string table is loaded on the first miss. Empty turns the fallback off.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Localization, meta = (DisplayName = "Fallback culture"))
+	FString FallbackCulture;
+
+	/**
+	 * If true, the importer writes the text of the fallback culture, or of the primary language,
+	 * into a language's string table where that language has no text. If false, those keys are
+	 * left out and fall back at runtime. Run a full reimport after changing.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Localization, meta = (DisplayName = "Fill missing translations on import"))
+	bool bFillMissingTranslations;
+
+	/**
 	 * If true, the Articy database view asks GitHub for the latest release of the plugin.
 	 */
 	UPROPERTY(EditAnywhere, config, Category = EditorSettings, meta = (DisplayName = "Check for plugin updates"))

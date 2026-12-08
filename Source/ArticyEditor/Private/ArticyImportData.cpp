@@ -876,6 +876,15 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 	}
 
 	// Create string tables
+	TArray<const TMap<FString, FArticyTexts>*> TextSets{ &GetObjectDefs().GetTexts() };
+	for (const auto& Package : Packages)
+	{
+		TextSets.Add(&Package.GetTexts());
+	}
+	const UArticyPluginSettings* PluginSettings = GetDefault<UArticyPluginSettings>();
+	const FString FillLanguage = FindFillLanguage(TextSets, PluginSettings->FallbackCulture);
+	const bool bFillMissing = PluginSettings->bFillMissingTranslations;
+
 	TSet<FString> GeneratedCsvPaths;
 	for (const auto& Language : Languages.Languages)
 	{
@@ -919,7 +928,7 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 				if (!OldObjectDefintionsTextHash.Equals(Settings.ObjectDefinitionsTextHash))
 				{
 					TArray<FArticyCsvRow> ObjRows;
-					ProcessStrings(ObjRows, GetObjectDefs().GetTexts(), Language, TEXT("ObjectDefs"));
+					ProcessStrings(ObjRows, GetObjectDefs().GetTexts(), Language.Key, TEXT("ObjectDefs"), FillLanguage, bFillMissing);
 					AddRowsUnique(Combined, ObjRows);
 				}
 
@@ -931,7 +940,7 @@ bool UArticyImportData::ImportFromJson(const UArticyArchiveReader& Archive, cons
 						continue;
 
 					TArray<FArticyCsvRow> PkgRows;
-					ProcessStrings(PkgRows, Package.GetTexts(), Language, Package.GetId().ToAssetFriendlyString());
+					ProcessStrings(PkgRows, Package.GetTexts(), Language.Key, Package.GetId().ToAssetFriendlyString(), FillLanguage, bFillMissing);
 
 					AddRowsUnique(Combined, PkgRows);
 				}
@@ -1180,54 +1189,73 @@ bool UArticyImportData::FinalizeImport(bool bAllowRemovalFinal)
 	return true;
 }
 
-/**
- * Processes strings and writes them to a CSV output.
- *
- * @param OutRows The output row array.
- * @param Data The map of strings and their associated text data.
- * @param Language The language information.
- * @return The number of processed strings.
- */
-int UArticyImportData::ProcessStrings(TArray<FArticyCsvRow>& OutRows, const TMap<FString, FArticyTexts>& Data, const TPair<FString, FArticyLanguageDef>& Language, const FString& PackageId)
+FString UArticyImportData::FindFillLanguage(const TArray<const TMap<FString, FArticyTexts>*>& TextSets, const FString& FallbackCulture)
+{
+	TMap<FString, int32> FirstCounts;
+	bool bHasFallback = false;
+	for (const TMap<FString, FArticyTexts>* Texts : TextSets)
+	{
+		for (const auto& Text : *Texts)
+		{
+			if (Text.Value.Content.Num() == 0)
+			{
+				continue;
+			}
+			bHasFallback |= !FallbackCulture.IsEmpty() && Text.Value.Content.Contains(FallbackCulture);
+			FirstCounts.FindOrAdd(Text.Value.Content.CreateConstIterator()->Key)++;
+		}
+	}
+
+	if (bHasFallback)
+	{
+		return FallbackCulture;
+	}
+
+	FString Primary;
+	int32 BestCount = 0;
+	for (const auto& Count : FirstCounts)
+	{
+		if (Count.Value > BestCount)
+		{
+			Primary = Count.Key;
+			BestCount = Count.Value;
+		}
+	}
+	return Primary;
+}
+
+int UArticyImportData::ProcessStrings(TArray<FArticyCsvRow>& OutRows, const TMap<FString, FArticyTexts>& Data, const FString& Culture, const FString& PackageId, const FString& FillLanguage, bool bFillMissing)
 {
 	int Counter = 0;
 
-	// Handle object defs
 	for (const auto& Text : Data)
 	{
-		// Send localized data or key, depending on whether data is available
-		if (Text.Value.Content.Num() > 0)
+		if (Text.Value.Content.Num() == 0)
 		{
-			auto AddLine = [&](const FString& InKey, const FString& InValue)
-			{
-					OutRows.Add(FArticyCsvRow{ InKey, InValue, PackageId });
-			};
-
-			if (Text.Value.Content.Contains(Language.Key))
-			{
-				// Specific language data
-				const auto& Localized = Text.Value.Content[Language.Key];
-				AddLine(Text.Key, Localized.Text);
-
-				if (!Localized.VoAsset.IsEmpty())
-				{
-					AddLine(Text.Key + TEXT(".VOAsset"), Localized.VoAsset);
-				}
-			}
-			else
-			{
-				// Infer default from iterator
-				const auto& Iterator = Text.Value.Content.CreateConstIterator();
-				const auto& Elem = *Iterator;
-				AddLine(Text.Key, Elem.Value.Text);
-
-				if (!Elem.Value.VoAsset.IsEmpty())
-				{
-					AddLine(Text.Key + TEXT(".VOAsset"), Elem.Value.VoAsset);
-				}
-			}
-			Counter++;
+			continue;
 		}
+
+		const FArticyTextDef* Def = Text.Value.Content.Find(Culture);
+		if (!Def)
+		{
+			// The default table has no texts of its own, so it is always filled
+			if (!bFillMissing && !Culture.IsEmpty())
+			{
+				continue;
+			}
+			Def = Text.Value.Content.Find(FillLanguage);
+			if (!Def)
+			{
+				Def = &Text.Value.Content.CreateConstIterator()->Value;
+			}
+		}
+
+		OutRows.Add(FArticyCsvRow{ Text.Key, Def->Text, PackageId });
+		if (!Def->VoAsset.IsEmpty())
+		{
+			OutRows.Add(FArticyCsvRow{ Text.Key + TEXT(".VOAsset"), Def->VoAsset, PackageId });
+		}
+		Counter++;
 	}
 
 	return Counter;

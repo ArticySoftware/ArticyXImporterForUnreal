@@ -28,7 +28,15 @@ public:
 	/** Stands in for the setting and the PIE session missing texts are reported in. */
 	bool bReportMissingTexts = false;
 
+	/** Folder holding <Culture>/ARTICY.csv files in place of the project's L10N folder, if set. */
+	FString CultureTableDir;
+
 protected:
 
 	virtual bool ShouldReportMissingTexts() const override { return bReportMissingTexts; }
+
+	virtual FString GetCultureTablePath(const FString& Culture) const override
+	{
+		return CultureTableDir.IsEmpty() ? Super::GetCultureTablePath(Culture) : CultureTableDir / Culture / TEXT("ARTICY.csv");
+	}
 };

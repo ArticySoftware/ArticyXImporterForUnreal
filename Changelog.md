@@ -26,6 +26,9 @@
     - Plugin update label for GitHub and Fab installs
     - Extra localization settings
     - Import progress with stages in the import window
+    - Text and VO asset lookup by culture
+    - Fallback culture for missing texts and VO assets
+    - Setting to leave missing translations out of the string tables
 - Changes:
     - Invalid text extension tokens resolve to an empty string instead of their source name
     - Flow player details panel hides fields that only apply while playing
@@ -33,6 +36,7 @@
     - Object notification listeners are kept by the notification manager
     - Object notification filter matches properties, as in the Unity importer
     - `UArticyObjectNotificationManager::Get` takes a world context
+    - Missing translations are filled from the fallback culture or the primary language
 - Fixes:
     - Fix type metadata not available at runtime
     - Fix packaging for projects upgraded from the Articy Importer plugin name
