@@ -1,4 +1,4 @@
-## Unreal Importer next Changelog :
+## Unreal Importer v1.7.0 Changelog :
 
 - New Features:
     - Text extension parity with the Unity importer
